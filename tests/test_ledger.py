@@ -4,6 +4,7 @@ import pytest
 from rose_route.flower_receipts.service import signature
 from rose_route.lot_release.records import Missing, Stale, WriteConflict, export_plan
 from rose_route.lot_release.service import Register
+from rose_route.settings import SPEC
 
 
 @pytest.fixture
@@ -62,3 +63,29 @@ def test_exported_ticket_is_not_formula(bench):
     plan, _ = candidate(bench)
     plan['rows'][0]['ticket'] = '=2+2'
     assert "'=2+2" in export_plan(plan)
+
+
+def test_remeasured_preview_fingerprint_is_rejected_but_receipt_stays(archive, bench):
+    from copy import deepcopy
+    plan, key = candidate(bench)
+    receipt, created = archive.commit(plan, key, None, '补测前交班')
+    assert created
+
+    # 补测后重算的计划指纹与旧预览不一致，旧预览必须被拒绝签发
+    shifted = deepcopy(plan)
+    upper = SPEC['ranges'][0][1]
+    shifted['rows'][0]['readings'][0] = min(
+        upper, shifted['rows'][0]['readings'][0] + 1.0)
+    with pytest.raises(WriteConflict, match='已改动'):
+        archive.commit(shifted, key, key, '补测后交班')
+
+    # 已签单据仍按原依据回查，不被补测覆盖
+    assert archive.lookup(key).plan == plan
+    assert archive.head().fingerprint == key
+
+
+def test_tolerance_is_part_of_signed_evidence(archive, bench):
+    plan, key = candidate(bench)
+    archive.commit(plan, key, None, '交接员')
+    stored = archive.lookup(key).plan
+    assert [entry['feature'] for entry in stored['tolerance']] == ['箱温', '离水小时']

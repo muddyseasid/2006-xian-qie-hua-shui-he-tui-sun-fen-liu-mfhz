@@ -90,6 +90,21 @@ async function readTicket(row, button) {
       const hot = record.sensitivity[0];
       place.append(element('p', `最敏感读数 · ${hot.feature} · 变动 ${display(hot.spread)} ${current.plan.unit}`));
     }
+    const guard = record.channel_guard;
+    if (guard) {
+      const band = Object.entries(guard.tolerance).map(([name, value]) => `${name} ±${value}`).join('、');
+      place.append(element('h3', '误差带联动试算'));
+      place.append(element('p', `误差范围：${band} · 单项 ${guard.single_probe.length} 次 · 联合角点 ${guard.joint_corners.length} 组`));
+      if (guard.missed_flips.length) {
+        for (const flip of guard.missed_flips) {
+          const warning = element('p', `单项试算漏掉的渠道翻转：${flip.corner} 角点 → ${flip.route}（需求 ${flip.requested}）`);
+          warning.className = 'guard-warning';
+          place.append(warning);
+        }
+      } else {
+        place.append(element('p', '联合角点未发现单项试算漏掉的渠道翻转。'));
+      }
+    }
   } catch (error) {
     if (selected === row.ticket) place.replaceChildren(element('p', error.message));
   }
@@ -109,7 +124,8 @@ async function preview(useDefaults = false) {
     byId('capacity').value = plan.capacity;
     byId('limit').value = plan.limit;
     byId('head').textContent = new Date(plan.cutoff).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12:false });
-    byId('summary').textContent = `已安排 ${plan.resource_use} / ${plan.capacity} · ${plan.quarantined} 条证据已隔离`;
+    const tolerance = (plan.tolerance || []).map((item) => `${item.feature} ±${item.band}`).join(' · ');
+    byId('summary').textContent = `已安排 ${plan.resource_use} / ${plan.capacity} · ${plan.quarantined} 条证据已隔离${tolerance ? ` · 测量误差带 ${tolerance}` : ''}`;
     const quality = plan.audit.detection ? ['异常命中率', plan.audit.detection.precision] : ['留出误差', plan.audit.loss];
     metrics(byId('audit'), [['训练', plan.audit.training], ['验证', plan.audit.audit], quality]);
     byId('status').textContent = active ? `当前已签发 ${active.slice(0, 10)}` : '尚无签发记录';
@@ -155,7 +171,7 @@ function regionGraphic(rows, plan, base) {
   for (const row of scheduled.slice(0, 10)) {
     const pip = element('i');
     pip.title = row.ticket + ' · ' + row.route;
-    pip.className = row.route.includes('机械') ? 'damage' : 'water';
+    pip.className = row.route.includes('机械') ? 'damage' : (row.route.includes('取证') ? 'rescue' : 'water');
     span.append(pip);
   }
   return span.childElementCount ? span : base;

@@ -7,6 +7,7 @@ from .hydration_signals.service import describe
 from .reject_tree.service import fit, predict
 from .reject_tree.explain import local_probe, training_identity
 from .flower_triage.compare import compare
+from .flower_triage.channel_guard import channel_guard
 from .cold_chain_review.service import assess, error_allowance, split_samples
 from .flower_triage.service import assemble
 
@@ -41,6 +42,9 @@ class Workbench:
         overhead = 2 * len({row['group'] for row in result if row['units']}) if SPEC['code'] == '2013' else 0
         plan = {'name': SPEC['name'], 'algorithm': SPEC['algorithm'], 'target': SPEC['target'], 'unit': SPEC['unit'],
                 'cutoff': self.cutoff.isoformat(), 'source_hash': self.source_hash, 'audit': self.audit,
+                'tolerance': [{'feature': label, 'band': band,
+                               'range': list(SPEC['ranges'][SPEC['features'].index(label)])}
+                              for label, band in SPEC['tolerance'].items()],
                 'capacity': capacity, 'limit': float(limit), 'allocated': units, 'overhead': overhead, 'resource_use': units + overhead,
                 'quarantined': len(self.exceptions), 'rows': result}
         return plan, signature(plan)
@@ -52,7 +56,8 @@ class Workbench:
         outcome = asdict(predict(self.model, row))
         return {'id': row.ticket, 'group': row.group, 'received': row.received.isoformat(),
                 'revision': row.revision, 'measurements': dict(zip(SPEC['features'], row.readings)),
-                'model': outcome, 'sensitivity': local_probe(self.model, row)}
+                'model': outcome, 'sensitivity': local_probe(self.model, row),
+                'channel_guard': channel_guard(self.model, row, SPEC['limit'], self.slack or 0)}
 
     def compare(self, capacity=None, limit=None):
         usual, _ = self.preview()
