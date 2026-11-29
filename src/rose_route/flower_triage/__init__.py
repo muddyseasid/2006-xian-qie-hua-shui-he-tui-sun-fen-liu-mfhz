@@ -1,0 +1,1 @@
+"""Flower triage domain."""

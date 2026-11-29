@@ -1,0 +1,1 @@
+"""Lot release domain."""
